@@ -1,0 +1,320 @@
+import pandas as pd
+import matplotlib.pyplot as plt
+import seaborn as sns
+import os
+import re
+from tkinter import Tk, filedialog
+from datetime import datetime
+import numpy as np
+from scipy import stats
+
+# Configuración de gráficos
+CONFIG = {
+    'GRAPH_STYLE': 'ggplot',
+    'GRAPH_SIZE': (10, 6),
+    'COLORS': ['#1f77b4', '#ff7f0e', '#2ca02c', '#d62728', '#9467bd', '#8c564b', '#e377c2'],
+    'BINS': 20,
+    'DPI': 300
+}
+
+def extraer_nombre_candidato(nombre_archivo):
+    """Extrae el nombre del candidato del nombre del archivo"""
+    match = re.search(r'comentarios_(.+?)_procesado', nombre_archivo)
+    if match:
+        return match.group(1).replace('_', ' ')
+    return nombre_archivo.replace('.csv', '')
+
+def seleccionar_archivo():
+    """Permite al usuario seleccionar un archivo CSV"""
+    root = Tk()
+    root.withdraw()
+    return filedialog.askopenfilename(
+        title="Seleccione el archivo CSV de comentarios",
+        filetypes=[("CSV files", "*.csv")]
+    )
+
+def cargar_datos(archivo):
+    """Carga y prepara los datos del CSV"""
+    df = pd.read_csv(archivo)
+    
+    # Convertir duración a segundos
+    df['Duracion_segundos'] = pd.to_timedelta(df['Duracion']).dt.total_seconds()
+    
+    # Convertir fechas
+    df['Fecha_Publicacion_Comentario'] = pd.to_datetime(df['Fecha_Publicacion_Comentario'])
+    df['Fecha_Publicacion_Video'] = pd.to_datetime(df['Fecha_Publicacion_Video'])
+    
+    return df
+
+
+def generar_graficos(df, nombre_archivo):
+    """Genera los gráficos basados en los datos"""
+    nombre_candidato = extraer_nombre_candidato(nombre_archivo)
+    nombre_base = os.path.splitext(nombre_archivo)[0]
+    
+    # Crear directorio con nombre del candidato
+    carpeta_salida = f"analisis_graficos_{nombre_candidato.replace(' ', '_')}"
+    os.makedirs(carpeta_salida, exist_ok=True)
+    
+    plt.style.use(CONFIG['GRAPH_STYLE'])
+    
+    def formatear_titulo(titulo_base):
+        return f"{titulo_base}\n{nombre_candidato}"
+    
+    def generar_graficos(df, nombre_archivo):
+    
+        nombre_candidato = extraer_nombre_candidato(nombre_archivo)
+        nombre_base = os.path.splitext(nombre_archivo)[0]
+        
+        # Crear directorio con nombre del candidato
+        carpeta_salida = f"analisis_graficos_{nombre_candidato.replace(' ', '_')}"
+        os.makedirs(carpeta_salida, exist_ok=True)
+        
+        plt.style.use(CONFIG['GRAPH_STYLE'])
+        
+    def formatear_titulo(titulo_base):
+        return f"{titulo_base}\n{nombre_candidato}"
+    """Genera gráfico de videos únicos por mes"""
+    nombre_candidato = extraer_nombre_candidato(nombre_archivo)
+    nombre_base = os.path.splitext(nombre_archivo)[0]
+    carpeta_salida = f"analisis_graficos_{nombre_candidato.replace(' ', '_')}"
+    os.makedirs(carpeta_salida, exist_ok=True)
+    
+    plt.style.use(CONFIG['GRAPH_STYLE'])
+    
+    # Obtener conteo de videos únicos por mes
+    videos_por_mes = df.groupby(df['Fecha_Publicacion_Video'].dt.to_period('M'))['URL_Video'].nunique()
+    
+    # Configurar figura
+    plt.figure(figsize=(12, 6), dpi=CONFIG['DPI'])
+    
+    # Gráfico de barras
+    ax = videos_por_mes.plot(kind='bar', color=CONFIG['COLORS'][0])
+    
+    # Personalización
+    plt.title(f'Distribución mensual de videos analizados\n{nombre_candidato}')
+    plt.xlabel('Mes')
+    plt.ylabel('Cantidad de videos únicos')
+    plt.xticks(rotation=45)
+    
+    # Añadir etiquetas de valor
+    for p in ax.patches:
+        ax.annotate(f"{int(p.get_height())}", 
+                   (p.get_x() + p.get_width() / 2., p.get_height()),
+                   ha='center', va='center', xytext=(0, 5), textcoords='offset points')
+    
+    plt.tight_layout()
+    
+    # Guardar y mostrar
+    output_path = f'{carpeta_salida}/videos_por_mes_{nombre_base}.png'
+    plt.savefig(output_path)
+    plt.close()
+    
+    print(f"✅ Gráfico de videos por mes generado: {output_path}")
+    
+    # 1. Histograma de duración de los videos (en minutos)
+    # Convertir duración a numérico primero
+    df['Duracion_minutos'] = pd.to_numeric(df['Duracion_segundos'], errors='coerce') / 60
+    
+    plt.figure(figsize=CONFIG['GRAPH_SIZE'], dpi=CONFIG['DPI'])
+    sns.histplot(df['Duracion_minutos'], bins=CONFIG['BINS'], 
+                 color=CONFIG['COLORS'][0], kde=True)
+    plt.title(formatear_titulo('Distribución de Duración de Videos'))
+    plt.xlabel('Duración (minutos)')
+    plt.ylabel('Cantidad de Videos')
+    plt.tight_layout()
+    plt.savefig(f'{carpeta_salida}/1_duracion_videos_{nombre_base}.png')
+    plt.close()
+    
+    # 2. Dispersión de vistas vs likes
+    video_stats = df.groupby('URL_Video').agg({
+        'Numero_Views': 'first',
+        'Numero_Likes': 'first'
+    }).reset_index()
+    
+    plt.figure(figsize=CONFIG['GRAPH_SIZE'], dpi=CONFIG['DPI'])
+    sns.scatterplot(data=video_stats, x='Numero_Views', y='Numero_Likes', 
+                    color=CONFIG['COLORS'][1], alpha=0.6)
+    plt.title(formatear_titulo('Relación entre Views y Likes de Videos'))
+    plt.xlabel('Views')
+    plt.ylabel('Likes')
+    plt.tight_layout()
+    plt.savefig(f'{carpeta_salida}/2_views_vs_likes_{nombre_base}.png')
+    plt.close()
+    
+    # 3. Comentarios por fecha (serie temporal)
+    comentarios_por_fecha = df.set_index('Fecha_Publicacion_Comentario').resample('D').size()
+    
+    plt.figure(figsize=(12, 6), dpi=CONFIG['DPI'])
+    comentarios_por_fecha.plot(color=CONFIG['COLORS'][2], linewidth=2)
+    plt.title(formatear_titulo('Evolución de Comentarios por Fecha'))
+    plt.xlabel('Fecha')
+    plt.ylabel('Número de Comentarios')
+    plt.grid(True)
+    plt.tight_layout()
+    plt.savefig(f'{carpeta_salida}/3_comentarios_por_fecha_{nombre_base}.png')
+    plt.close()
+    
+    # 4. Gráfico de barras por país del canal (top 10)
+    paises_top = df['Pais_Canal'].value_counts().head(10)
+    
+    plt.figure(figsize=(10, 6), dpi=CONFIG['DPI'])
+    paises_top.plot(kind='bar', color=CONFIG['COLORS'][3])
+    plt.title(formatear_titulo('Distribución de Comentarios por País del Canal (Top 10)'))
+    plt.xlabel('País')
+    plt.ylabel('Número de Comentarios')
+    plt.xticks(rotation=45)
+    plt.tight_layout()
+    plt.savefig(f'{carpeta_salida}/4_comentarios_por_pais_{nombre_base}.png')
+    plt.close()
+    
+    # 5. Likes del comentario vs Fecha
+    plt.figure(figsize=(12, 6), dpi=CONFIG['DPI'])
+    sns.scatterplot(data=df, x='Fecha_Publicacion_Comentario', y='Likes_Comentario',
+                    color=CONFIG['COLORS'][4], alpha=0.6)
+    plt.title(formatear_titulo('Likes de Comentarios por Fecha'))
+    plt.xlabel('Fecha del Comentario')
+    plt.ylabel('Likes del Comentario')
+    plt.tight_layout()
+    plt.savefig(f'{carpeta_salida}/5_likes_comentarios_fecha_{nombre_base}.png')
+    plt.close()
+    
+    # 6. Cantidad de comentarios por título de video (top 15) - CORRECCIÓN: Usar Titulo_Video
+    comentarios_por_video = df['Titulo_Video'].value_counts().head(15)
+    
+    plt.figure(figsize=(12, 8), dpi=CONFIG['DPI'])
+    comentarios_por_video.plot(kind='barh', color=CONFIG['COLORS'][5])
+    plt.title(formatear_titulo('Videos con Más Comentarios (Top 15)'))
+    plt.xlabel('Número de Comentarios')
+    plt.ylabel('Título del Video')
+    plt.tight_layout()
+    plt.savefig(f'{carpeta_salida}/6_comentarios_por_video_{nombre_base}.png')
+    plt.close()
+    
+    # 7. Boxplot de likes por país (top 5 países) - VERSIÓN CORREGIDA
+    top_paises = df['Pais_Canal'].value_counts().head(5).index
+    df_top_paises = df[df['Pais_Canal'].isin(top_paises)]
+    
+    plt.figure(figsize=(10, 6), dpi=CONFIG['DPI'])
+    sns.boxplot(data=df_top_paises, x='Pais_Canal', y='Likes_Comentario',
+                hue='Pais_Canal',  # Asignamos hue para usar palette
+                palette=CONFIG['COLORS'][:5],
+                legend=False)  # Desactivamos leyenda redundante
+    plt.title(formatear_titulo('Distribución de Likes por País (Top 5)'))
+    plt.xlabel('País')
+    plt.ylabel('Likes del Comentario')
+    plt.xticks(rotation=45)
+    plt.tight_layout()
+    plt.savefig(f'{carpeta_salida}/7_likes_por_pais_{nombre_base}.png')
+    plt.close()
+    
+    # 8. Relación entre duración del video y engagement - VERSIÓN CORREGIDA
+    # Usamos la columna ya convertida 'Duracion_minutos'
+    plt.figure(figsize=CONFIG['GRAPH_SIZE'], dpi=CONFIG['DPI'])
+    sns.scatterplot(data=df, x='Duracion_minutos', y='Numero_Views', 
+                    color=CONFIG['COLORS'][0], alpha=0.6)
+    plt.title(formatear_titulo('Relación Duración del Video vs Views'))
+    plt.xlabel('Duración (minutos)')
+    plt.ylabel('Views')
+    plt.tight_layout()
+    plt.savefig(f'{carpeta_salida}/8_duracion_vs_views_{nombre_base}.png')
+    plt.close()
+    
+    # 9. Distribución de likes/comentarios ratio
+    df['Like_Comment_Ratio'] = df['Numero_Likes'] / df['Numero_Comentarios'].replace(0, 1)
+    plt.figure(figsize=CONFIG['GRAPH_SIZE'], dpi=CONFIG['DPI'])
+    sns.histplot(df['Like_Comment_Ratio'], bins=CONFIG['BINS'], 
+                 color=CONFIG['COLORS'][1], kde=True)
+    plt.title(formatear_titulo('Distribución de Ratio Likes/Comentarios'))
+    plt.xlabel('Ratio Likes/Comentarios')
+    plt.ylabel('Frecuencia')
+    plt.tight_layout()
+    plt.savefig(f'{carpeta_salida}/9_like_comment_ratio_{nombre_base}.png')
+    plt.close()
+    
+    # 10. Top 10 canales con más subscriptores
+    canales_top = df.groupby('Canal_Titulo')['Subscriptores_Canal'].first().nlargest(10)
+    plt.figure(figsize=(12, 6), dpi=CONFIG['DPI'])
+    canales_top.plot(kind='barh', color=CONFIG['COLORS'][2])
+    plt.title(formatear_titulo('Canales con Más Subscriptores (Top 10)'))
+    plt.xlabel('Subscriptores')
+    plt.ylabel('Canal')
+    plt.tight_layout()
+    plt.savefig(f'{carpeta_salida}/10_top_canales_subscriptores_{nombre_base}.png')
+    plt.close()
+    
+    # 11. Correlación entre variables numéricas
+    numeric_cols = ['Likes_Comentario', 'Numero_Views', 'Numero_Likes', 
+                   'Numero_Comentarios', 'Subscriptores_Canal', 'Duracion_segundos']
+    corr_matrix = df[numeric_cols].corr()
+    
+    plt.figure(figsize=(10, 8), dpi=CONFIG['DPI'])
+    sns.heatmap(corr_matrix, annot=True, cmap='coolwarm', center=0)
+    plt.title(formatear_titulo('Matriz de Correlación'))
+    plt.tight_layout()
+    plt.savefig(f'{carpeta_salida}/11_matriz_correlacion_{nombre_base}.png')
+    plt.close()
+    
+    # 12. Evolución temporal de subscriptores vs actividad
+    if len(df['Fecha_Publicacion_Video'].unique()) > 1:
+        subs_vs_time = df.groupby(df['Fecha_Publicacion_Video'].dt.to_period('M')).agg({
+            'Subscriptores_Canal': 'mean',
+            'Numero_Comentarios': 'mean'
+        }).reset_index()
+        subs_vs_time['Fecha_Publicacion_Video'] = subs_vs_time['Fecha_Publicacion_Video'].dt.to_timestamp()
+        
+        fig, ax1 = plt.subplots(figsize=(12, 6), dpi=CONFIG['DPI'])
+        ax2 = ax1.twinx()
+        
+        ax1.plot(subs_vs_time['Fecha_Publicacion_Video'], subs_vs_time['Subscriptores_Canal'], 
+                color=CONFIG['COLORS'][3], label='Subscriptores')
+        ax2.plot(subs_vs_time['Fecha_Publicacion_Video'], subs_vs_time['Numero_Comentarios'], 
+                color=CONFIG['COLORS'][4], label='Comentarios')
+        
+        ax1.set_xlabel('Fecha')
+        ax1.set_ylabel('Subscriptores', color=CONFIG['COLORS'][3])
+        ax2.set_ylabel('Comentarios', color=CONFIG['COLORS'][4])
+        plt.title(formatear_titulo('Evolución de Subscriptores vs Comentarios'))
+        fig.legend(loc='upper right')
+        plt.tight_layout()
+        plt.savefig(f'{carpeta_salida}/12_subs_vs_comentarios_{nombre_base}.png')
+        plt.close()
+
+def main():
+    print("=== Analizador Avanzado de Datos de YouTube ===")
+    
+    archivo = seleccionar_archivo()
+    if not archivo:
+        print("No se seleccionó archivo. Saliendo...")
+        return
+    
+    nombre_archivo = os.path.basename(archivo)
+    nombre_candidato = extraer_nombre_candidato(nombre_archivo)
+    df = cargar_datos(archivo)
+    
+    print("\nResumen de datos cargados:")
+    print(f"- Candidato analizado: {nombre_candidato}")
+    print(f"- Total comentarios: {len(df):,}")
+    print(f"- Rango fechas comentarios: {df['Fecha_Publicacion_Comentario'].min().date()} a {df['Fecha_Publicacion_Comentario'].max().date()}")
+    print(f"- Videos únicos: {df['URL_Video'].nunique():,}")
+    print(f"- Canales únicos: {df['Canal_Titulo'].nunique():,}")
+    print(f"- Países únicos: {df['Pais_Canal'].nunique():,}")
+    
+    generar_graficos(df, nombre_archivo)
+    print(f"\n✅ Gráficos generados exitosamente en la carpeta: 'analisis_graficos_{nombre_candidato.replace(' ', '_')}'")
+    print("📊 Gráficos producidos:")
+    print("1. Distribución de duración de videos")
+    print("2. Relación views vs likes de videos")
+    print("3. Evolución de comentarios por fecha")
+    print("4. Comentarios por país del canal")
+    print("5. Likes de comentarios por fecha")
+    print("6. Videos con más comentarios")
+    print("7. Distribución de likes por país")
+    print("8. Relación duración vs views")
+    print("9. Ratio likes/comentarios")
+    print("10. Canales con más subscriptores")
+    print("11. Matriz de correlación")
+    print("12. Evolución subscriptores vs actividad")
+
+if __name__ == "__main__":
+    main()
