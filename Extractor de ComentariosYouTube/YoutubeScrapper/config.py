@@ -1,5 +1,5 @@
 # Configuración global de la aplicación
-API_KEY = "AIzaSyAxQGBGU0ZtcwYASevChgwtnLuqPPkxVcM"
+API_KEY = ""
 QUOTA_LIMIT = 10000  # Límite de cuota estándar de la API
 
 # Columnas para los DataFrames y CSVs
