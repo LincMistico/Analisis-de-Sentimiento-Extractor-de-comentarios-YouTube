@@ -12,7 +12,7 @@ from config import API_KEY, COLUMNAS_DESEADAS, QUOTA_LIMIT
 
 class YouTubeScraper:
     def __init__(self):
-        self.api_key = "AIzaSyAxQGBGU0ZtcwYASevChgwtnLuqPPkxVcM"
+        self.api_key = ""
         self.http = httplib2.Http(timeout=120)
         self.youtube = googleapiclient.discovery.build(
             "youtube", "v3", 
